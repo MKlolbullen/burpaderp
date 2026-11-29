@@ -81,22 +81,43 @@ public class NucleiTemplateBuilderTest {
     }
 
     @Test
-    public void jinjaSstiUsesTheDistinctiveProductMarkerAsAWordMatcher() {
+    public void sstiUsesTheDistinctiveProductMarkerAndFiresTheExactConfirmingPayload() {
         Optional<NucleiTemplateBuilder.PocSpec> spec = NucleiTemplateBuilder.fromActiveFinding(
-                "SSTI", "HIGH", "https://t.example/p?q=x", "q", ConfirmationVector.SSTI_BRACE, "rhs{{7*777}}she");
+                "SSTI", "HIGH", "https://t.example/p?q=x", "q", ConfirmationVector.SSTI_EVAL, "rhs{{7*777}}she");
         assertTrue(spec.isPresent());
         assertEquals(NucleiTemplateBuilder.MatcherKind.WORD, spec.get().matcherKind());
         assertEquals("rhs5439she", spec.get().matcherValue());
     }
 
     @Test
-    public void nonBraceAndNestedSstiFamiliesProduceNoTemplate() {
-        // A ${...}/#{...}/<%=%> engine, and the nested ${{...}} family, do not evaluate the {{7*777}}
-        // payload — all carry SSTI_OTHER, and none may emit a (non-reproducing) template.
-        assertTrue(NucleiTemplateBuilder.fromActiveFinding(
-                "SSTI", "HIGH", "https://t/p?q=x", "q", ConfirmationVector.SSTI_OTHER, "rhs${7*777}she").isEmpty());
-        assertTrue(NucleiTemplateBuilder.fromActiveFinding(
-                "SSTI", "HIGH", "https://t/p?q=x", "q", ConfirmationVector.SSTI_OTHER, "rhs${{7*777}}she").isEmpty());
+    public void everyEvaluatingSstiFamilyReproducesByFiringItsOwnConfirmingPayload() {
+        // The invariant product marker is emitted by any family that evaluates, so re-firing the exact
+        // confirming payload reproduces ${...}/#{...}/<%=%>/nested-${{...}} too — not just the brace family.
+        for (String confirmingPayload : new String[]{
+                "rhs${7*777}she", "rhs#{7*777}she", "rhs<%=7*777%>she", "rhs${{7*777}}she", "rhs{7*777}she"}) {
+            Optional<NucleiTemplateBuilder.PocSpec> spec = NucleiTemplateBuilder.fromActiveFinding(
+                    "SSTI", "HIGH", "https://t/p?q=x", "q", ConfirmationVector.SSTI_EVAL, confirmingPayload);
+            assertTrue("should emit for " + confirmingPayload, spec.isPresent());
+            assertEquals("rhs5439she", spec.get().matcherValue());
+        }
+    }
+
+    @Test
+    public void inBandClassesWithoutAConfirmingPayloadProduceNoTemplate() {
+        // Rather than fire a guessed default that may not reproduce, emit nothing when no payload was recorded.
+        assertTrue(NucleiTemplateBuilder.fromActiveFinding("SQLi", "HIGH", "https://t/x?id=1", "id", ConfirmationVector.SQL_ERROR, "").isEmpty());
+        assertTrue(NucleiTemplateBuilder.fromActiveFinding("NoSQLi", "HIGH", "https://t/x?q=1", "q", ConfirmationVector.NOSQL_ERROR, null).isEmpty());
+        assertTrue(NucleiTemplateBuilder.fromActiveFinding("SSTI", "HIGH", "https://t/x?q=1", "q", ConfirmationVector.SSTI_EVAL, "  ").isEmpty());
+    }
+
+    @Test
+    public void crlfPayloadIsPercentEncodedExactlyOnce() {
+        Optional<NucleiTemplateBuilder.PocSpec> spec = NucleiTemplateBuilder.fromActiveFinding(
+                "CRLF", "MEDIUM", "https://t.example/p?next=/", "next", null, null);
+        assertTrue(spec.isPresent());
+        // Raw CR/LF encodes to %0D%0A once; a double-encoded %250d would never decode to a real CRLF.
+        assertTrue(spec.get().targetUrl().contains("%0D%0A"));
+        assertFalse(spec.get().targetUrl().contains("%250"));
     }
 
     @Test

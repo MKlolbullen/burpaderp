@@ -20,8 +20,10 @@ enum ConfirmationVector {
     SQL_TIME,
     /** NoSQLi confirmed by a datastore error signature that appeared only after injection. In-band reproducible. */
     NOSQL_ERROR,
-    /** SSTI confirmed via the Jinja2/Twig {@code {{...}}} family — reproduced by the {@code {{7*777}}} payload. */
-    SSTI_BRACE,
-    /** SSTI confirmed via a non-{@code {{...}}} family ({@code ${...}}/{@code #{...}}/{@code <%=%>}/nested {@code ${{...}}}) — not reproduced by {@code {{7*777}}}. */
-    SSTI_OTHER
+    /**
+     * SSTI confirmed by arithmetic evaluation, in any template family. Reproduced by re-firing the exact
+     * confirming payload and matching the invariant product marker the evaluation emits — which every
+     * evaluating family produces — so the family itself does not need to be distinguished here.
+     */
+    SSTI_EVAL
 }
