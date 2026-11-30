@@ -116,7 +116,8 @@ public class NucleiTemplateBuilderTest {
                 "CRLF", "MEDIUM", "https://t.example/p?next=/", "next", null, null);
         assertTrue(spec.isPresent());
         // Raw CR/LF encodes to %0D%0A once; a double-encoded %250d would never decode to a real CRLF.
-        assertTrue(spec.get().targetUrl().contains("%0D%0A"));
+        // Assert the whole injection — CRLF plus the header text — survives, so the PoC truly injects a header.
+        assertTrue(spec.get().targetUrl().contains("%0D%0AX-Recon-Hound%3A%20injected"));
         assertFalse(spec.get().targetUrl().contains("%250"));
     }
 
