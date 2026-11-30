@@ -406,7 +406,7 @@ final class ActiveTestEngine {
                 out.add(new ActiveFinding("HIGH", "SSTI", point.label(),
                         "Template arithmetic evaluated (" + SSTI_A + "*" + SSTI_B + "=" + SSTI_PRODUCT
                                 + ") via " + engine.get(), VerificationState.CONFIRMED, base.url(),
-                        new Confirmation(sstiVector(payload), payload)));
+                        new Confirmation(ConfirmationVector.SSTI_EVAL, payload)));
                 break;
             }
         }
@@ -944,17 +944,6 @@ final class ActiveTestEngine {
         else if (payload.contains("<%=")) family = "ERB/EJS <%=...%>";
         else family = "brace {...}";
         return Optional.of(family);
-    }
-
-    /**
-     * The confirmation vector for an SSTI payload: {@link ConfirmationVector#SSTI_BRACE} only for the
-     * Jinja2/Twig {@code {{...}}} family (which the {@code {{7*777}}} PoC payload reproduces), else
-     * {@link ConfirmationVector#SSTI_OTHER}. The nested {@code ${{...}}} family also contains {@code {{},
-     * so it is excluded explicitly rather than by a loose substring test.
-     */
-    static ConfirmationVector sstiVector(String payload) {
-        boolean brace = payload != null && payload.contains("{{") && !payload.contains("${{");
-        return brace ? ConfirmationVector.SSTI_BRACE : ConfirmationVector.SSTI_OTHER;
     }
 
     /** Of {@code < > " '}, which appear literally in the body immediately after {@code token}. */

@@ -46,9 +46,9 @@ final class NucleiTemplateBuilder {
      * @param injectionPoint the insertion-point label (a bare parameter name here; {@code header:}/
      *                       {@code path[}/{@code json:} labels are not query params and return empty)
      * @param vector         the structured {@link ConfirmationVector} naming how the finding was confirmed;
-     *                       for classes confirmed by several vectors (SQLi, SSTI) only the in-band-
-     *                       reproducible vectors produce a template, so the PoC never fails to reproduce.
-     *                       {@code null} for classes that do not carry one (handled by {@code testClass}).
+     *                       for SQLi (confirmed several ways) only the in-band-reproducible vector produces
+     *                       a template, so the PoC never fails to reproduce. {@code null} for classes that
+     *                       do not carry one (handled by {@code testClass}).
      * @param confirmingPayload the exact payload that confirmed the finding, fired by the PoC so it
      *                          reproduces the same vector with the same input rather than a fixed guess
      */
@@ -69,24 +69,26 @@ final class NucleiTemplateBuilder {
         switch (testClass) {
             case "SQLi" -> {
                 // Only error-based SQLi is reproduced by an error-signature body matcher; a boolean- or
-                // time-based confirmation is not, so those vectors produce no template.
-                if (vector != ConfirmationVector.SQL_ERROR) return Optional.empty();
-                payload = payloadOr(confirmingPayload, "'"); kind = MatcherKind.REGEX; part = "body";
+                // time-based confirmation is not, so those vectors produce no template. Without the exact
+                // confirming payload there is nothing faithful to fire, so emit nothing rather than guess.
+                if (vector != ConfirmationVector.SQL_ERROR || blank(confirmingPayload)) return Optional.empty();
+                payload = confirmingPayload; kind = MatcherKind.REGEX; part = "body";
                 // Match on the SAME signature set the engine confirmed with — not a narrower copy.
                 matcher = DetectionSignatures.SQL_ERROR_REGEX;
             }
             case "NoSQLi" -> {
-                if (vector != ConfirmationVector.NOSQL_ERROR) return Optional.empty();
-                // Fire the exact probe that errored (the engine tries several), and match the full
-                // signature set the engine confirms on — both from the shared source, so nothing drifts.
-                payload = payloadOr(confirmingPayload, "'\""); kind = MatcherKind.REGEX; part = "body";
+                // Fire the exact probe that errored (the engine tries several) and match the full signature
+                // set the engine confirms on — both from the shared source, so nothing drifts or is guessed.
+                if (vector != ConfirmationVector.NOSQL_ERROR || blank(confirmingPayload)) return Optional.empty();
+                payload = confirmingPayload; kind = MatcherKind.REGEX; part = "body";
                 matcher = DetectionSignatures.NOSQL_ERROR_REGEX;
             }
             case "SSTI" -> {
-                // Only the Jinja2/Twig {{...}} family is reproduced by a {{7*777}} payload; a ${...}/
-                // #{...}/<%=%>/nested-${{...}} engine would not evaluate it, so those vectors emit nothing.
-                if (vector != ConfirmationVector.SSTI_BRACE) return Optional.empty();
-                payload = payloadOr(confirmingPayload, "rhs{{7*777}}she"); kind = MatcherKind.WORD; part = "body";
+                // Any evaluating family reproduces: re-fire the exact confirming payload and match the
+                // invariant arithmetic-product marker, which every family that evaluates emits — so no
+                // reproducible family is dropped, and the family itself need not be distinguished.
+                if (vector != ConfirmationVector.SSTI_EVAL || blank(confirmingPayload)) return Optional.empty();
+                payload = confirmingPayload; kind = MatcherKind.WORD; part = "body";
                 matcher = "rhs5439she"; // the distinctive product marker ActiveTestEngine confirms on
             }
             case "PathTraversal" -> {
@@ -98,7 +100,9 @@ final class NucleiTemplateBuilder {
                 matcher = "rh-redirect.example.net"; // reflected into the Location header
             }
             case "CRLF" -> {
-                payload = "rhcrlf%0d%0aX-Recon-Hound%3a%20injected"; kind = MatcherKind.WORD; part = "header";
+                // Raw CR/LF so withQueryParam percent-encodes it exactly once (to %0D%0A); a pre-encoded
+                // payload would be double-encoded and decode back to literal text, injecting no header.
+                payload = "rhcrlf\r\nX-Recon-Hound: injected"; kind = MatcherKind.WORD; part = "header";
                 matcher = "X-Recon-Hound"; // injected response header
             }
             case "XSS" -> {
@@ -175,9 +179,8 @@ final class NucleiTemplateBuilder {
         return path + "?" + rebuilt + fragment;
     }
 
-    /** The recorded confirming payload, or a class default when the finding did not carry one. */
-    private static String payloadOr(String payload, String fallback) {
-        return payload == null || payload.isBlank() ? fallback : payload;
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
     }
 
     private static String urlEncode(String value) {
